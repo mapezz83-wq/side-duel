@@ -352,19 +352,21 @@ h1 { font-size: clamp(38px, 8vw, 54px); letter-spacing: 0.04em; }
   gap: 12px;
 }
 
-.swipe-zone {
-  display: none;
-  width: min(220px, 42vw);
-  min-height: 78px;
-  padding: 8px 12px 7px;
-  border-radius: 22px;
-  border: 1px solid rgba(243, 226, 176, 0.22);
-  background: linear-gradient(180deg, rgba(42, 58, 74, 0.95), rgba(24, 34, 46, 0.95));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+.swipe-float {
+  position: fixed;
+  z-index: 4;
+  width: 148px;
+  padding: 8px 10px 7px;
+  border-radius: 20px;
+  border: 1px solid rgba(243, 226, 176, 0.55);
+  background: linear-gradient(180deg, rgba(42, 58, 74, 0.92), rgba(24, 34, 46, 0.92));
+  box-shadow: 0 0 0 2px rgba(224, 194, 122, 0.22), 0 10px 24px rgba(0, 0, 0, 0.28);
+  display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 6px;
-  touch-action: none;
+  pointer-events: none;
+  transform: translate(-50%, -58%);
 }
 
 .swipe-track {
@@ -395,13 +397,8 @@ h1 { font-size: clamp(38px, 8vw, 54px); letter-spacing: 0.04em; }
   letter-spacing: 0.08em;
 }
 
-.swipe-zone.active {
-  border-color: rgba(243, 226, 176, 0.7);
-  box-shadow: 0 0 0 2px rgba(224, 194, 122, 0.28);
-}
-
-.swipe-zone.dir-left .swipe-label,
-.swipe-zone.dir-right .swipe-label {
+.swipe-float.dir-left .swipe-label,
+.swipe-float.dir-right .swipe-label {
   color: var(--gold-2);
 }
 
@@ -515,11 +512,9 @@ h1 { font-size: clamp(38px, 8vw, 54px); letter-spacing: 0.04em; }
 
 @media (pointer: coarse) {
   .pad { display: none; }
-  .swipe-zone { display: flex; }
 }
 
 body.touch-ui .pad { display: none; }
-body.touch-ui .swipe-zone { display: flex; }
 
 .keys-hint { margin: 0; font-size: 12px; text-align: center; }
 
@@ -585,7 +580,6 @@ body.touch-ui .swipe-zone { display: flex; }
     z-index: 3;
     pointer-events: none;
   }
-  .controls .swipe-zone,
   .controls .pad,
   .controls .acts,
   .controls .ctrl {
@@ -593,14 +587,9 @@ body.touch-ui .swipe-zone { display: flex; }
   }
   .controls { gap: 10px; }
   .pad { gap: 10px; }
-  .swipe-zone {
-    width: min(196px, 40vw);
-    min-height: 70px;
-    border-radius: 18px;
-  }
   .acts {
-    width: 176px;
-    height: 142px;
+    width: 164px;
+    height: 118px;
   }
   .ctrl.move {
     min-width: 76px;
@@ -609,58 +598,85 @@ body.touch-ui .swipe-zone { display: flex; }
     border-radius: 18px;
   }
   .ctrl.attack {
-    width: 76px;
-    height: 76px;
-    min-width: 76px;
-    min-height: 76px;
-    font-size: 20px;
+    width: 70px;
+    height: 70px;
+    min-width: 70px;
+    min-height: 70px;
+    font-size: 18px;
   }
   .ctrl.defend {
-    right: 86px;
-    bottom: 6px;
-    width: 64px;
-    height: 64px;
-    min-width: 64px;
-    min-height: 64px;
-    font-size: 16px;
-  }
-  .ctrl.jump {
-    right: 24px;
-    bottom: 84px;
+    right: 78px;
+    bottom: 4px;
     width: 58px;
     height: 58px;
     min-width: 58px;
     min-height: 58px;
     font-size: 15px;
   }
+  .ctrl.jump {
+    right: 16px;
+    bottom: 64px;
+    width: 52px;
+    height: 52px;
+    min-width: 52px;
+    min-height: 52px;
+    font-size: 14px;
+  }
+  .swipe-float {
+    width: 124px;
+    padding: 6px 8px 6px;
+  }
 }
 
 @media (orientation: landscape) and (max-height: 370px) {
-  .acts { width: 168px; height: 136px; }
+  .acts { width: 156px; height: 110px; }
   .ctrl.attack {
-    width: 72px;
-    height: 72px;
-    min-width: 72px;
-    min-height: 72px;
+    width: 66px;
+    height: 66px;
+    min-width: 66px;
+    min-height: 66px;
+    font-size: 17px;
   }
   .ctrl.defend {
-    right: 82px;
-    width: 60px;
-    height: 60px;
-    min-width: 60px;
-    min-height: 60px;
+    right: 74px;
+    width: 54px;
+    height: 54px;
+    min-width: 54px;
+    min-height: 54px;
   }
   .ctrl.jump {
-    right: 22px;
-    bottom: 80px;
-    width: 56px;
-    height: 56px;
-    min-width: 56px;
-    min-height: 56px;
+    right: 14px;
+    bottom: 60px;
+    width: 50px;
+    height: 50px;
+    min-width: 50px;
+    min-height: 50px;
   }
 }
 
-@media (orientation: portrait) and (max-width: 820px) {
+@media (orientation: landscape) and (max-height: 500px) {
+  body:not(.playing) { overflow: auto; }
+  #lobby.panel,
+  #waiting.panel {
+    width: min(760px, calc(100% - 16px));
+    margin: 8px auto;
+    padding: 10px 14px 8px;
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+  }
+  #lobby h1 { font-size: 30px; margin-bottom: 4px; }
+  #lobby .eyebrow { margin-bottom: 4px; }
+  #lobby .lead { margin-bottom: 8px; font-size: 13px; line-height: 1.4; }
+  #lobby .help { margin-top: 6px; font-size: 12px; line-height: 1.35; }
+  #lobby .status, #waiting .status { margin-top: 6px; }
+  #lobby .btn, #waiting .btn { min-height: 40px; }
+  #lobby .join-form input { height: 40px; font-size: 16px; }
+  .room-code { font-size: 42px; margin: 4px 0 10px; }
+  #result .panel, #notice .panel { padding: 16px 16px 14px; }
+  #result .result-panel h2 { font-size: 32px; }
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
   body.playing #rotate-hint { display: block; }
 }
 

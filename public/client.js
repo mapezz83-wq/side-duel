@@ -53,6 +53,13 @@
     els.arena.hidden = name !== "arena";
     document.body.classList.toggle("playing", name === "arena");
     if (name !== "arena") els.result.hidden = true;
+    updateRotateHint();
+  }
+
+  function updateRotateHint() {
+    const hint = document.getElementById("rotate-hint");
+    const portrait = window.innerHeight > window.innerWidth && window.innerWidth <= 900;
+    hint.hidden = !(screen === "arena" && portrait);
   }
 
   function currentInput() {
@@ -571,8 +578,10 @@
         { body: "#3ec6c0", dark: "#1d6f6c", plate: "#7ee0db", blade: "#e7fffc", shield: "#d7b56d", rim: "#f3e2b0", boss: "#8a6a32" },
         { body: "#e36b5a", dark: "#8a332b", plate: "#f0a095", blade: "#ffe4df", shield: "#d7b56d", rim: "#f3e2b0", boss: "#8a6a32" },
       ];
-      drawFighter(state.fighters[0], palettes[0], t, prevState && prevState.fighters[0]);
-      drawFighter(state.fighters[1], palettes[1], t, prevState && prevState.fighters[1]);
+      const order = [0, 1].sort((i, j) => (state.fighters[i].y || 0) - (state.fighters[j].y || 0));
+      for (const i of order) {
+        drawFighter(state.fighters[i], palettes[i], t, prevState && prevState.fighters[i]);
+      }
     }
 
     floats = floats.filter((f) => f.life > 0);
@@ -635,7 +644,8 @@
     const scale = cssW / viewW;
     const controls = document.getElementById("controls").getBoundingClientRect();
     const overlap = Math.max(0, rect.bottom - controls.top);
-    const feetLimit = cssH - overlap - 6;
+    const landscapeShort = window.innerWidth > window.innerHeight && window.innerHeight <= 500;
+    const feetLimit = cssH - overlap - (landscapeShort ? 18 : 6);
     let oy = feetLimit - groundY * scale;
     const headY = oy + jumpHeadY * scale;
     if (headY < 4) {
@@ -667,9 +677,9 @@
     swipe.dir = dir;
     held.left = dir < 0;
     held.right = dir > 0;
-    const zone = document.getElementById("swipe-zone");
+    const zone = document.getElementById("swipe-float");
     const label = document.getElementById("swipe-label");
-    zone.classList.toggle("active", swipe.id !== null);
+    zone.hidden = swipe.id === null;
     zone.classList.toggle("dir-left", dir < 0);
     zone.classList.toggle("dir-right", dir > 0);
     zone.style.setProperty("--knob", `${knob}px`);
@@ -683,22 +693,44 @@
     setSwipe(0, 0);
   }
 
-  function bindSwipe(zone) {
-    zone.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+  function actionControlFromEvent(e) {
+    const node = e.target;
+    return node && node.closest ? node.closest("[data-hold], .acts, .pad, button, input, a") : null;
+  }
+
+  function bindFullScreenSwipe() {
+    const surface = document.getElementById("arena-screen");
+    surface.addEventListener("pointerdown", (e) => {
+      if (screen !== "arena") return;
+      if (e.pointerType === "mouse") return;
+      if (actionControlFromEvent(e)) return;
       if (swipe.id !== null) return;
+      if (!els.result.hidden || !els.notice.hidden) return;
       e.preventDefault();
       document.body.classList.add("touch-ui");
       swipe.id = e.pointerId;
       swipe.originX = e.clientX;
+      const zone = document.getElementById("swipe-float");
+      const stage = els.canvas.getBoundingClientRect();
+      const hud = document.querySelector(".hud").getBoundingClientRect();
+      const acts = document.querySelector(".acts").getBoundingClientRect();
+      const half = zone.offsetWidth ? zone.offsetWidth / 2 : 74;
+      const minLeft = Math.max(stage.left + half, 8 + half);
+      const maxLeft = Math.min(stage.right - half, acts.left - half - 6, window.innerWidth - half - 8);
+      const minTop = hud.bottom + 28;
+      const maxTop = Math.min(stage.bottom - 20, acts.top - 8, window.innerHeight - 28);
+      const left = Math.max(minLeft, Math.min(maxLeft, e.clientX));
+      const top = Math.max(minTop, Math.min(Math.max(minTop, maxTop), e.clientY));
+      zone.style.left = `${left}px`;
+      zone.style.top = `${top}px`;
       try {
-        zone.setPointerCapture(e.pointerId);
+        surface.setPointerCapture(e.pointerId);
       } catch {
         /* older browsers */
       }
       setSwipe(0, 0);
     });
-    zone.addEventListener("pointermove", (e) => {
+    surface.addEventListener("pointermove", (e) => {
       if (e.pointerId !== swipe.id) return;
       const dx = e.clientX - swipe.originX;
       const limit = 46;
@@ -710,12 +742,12 @@
       if (e.pointerId !== swipe.id) return;
       endSwipe(e.pointerId);
     };
-    zone.addEventListener("pointerup", stop);
-    zone.addEventListener("pointercancel", stop);
-    zone.addEventListener("lostpointercapture", stop);
+    surface.addEventListener("pointerup", stop);
+    surface.addEventListener("pointercancel", stop);
+    surface.addEventListener("lostpointercapture", stop);
   }
 
-  bindSwipe(document.getElementById("swipe-zone"));
+  bindFullScreenSwipe();
   window.addEventListener(
     "touchstart",
     () => {
@@ -880,7 +912,10 @@
     send({ type: "rematch" });
   });
 
-  window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    updateRotateHint();
+  });
   if (window.ResizeObserver) {
     new ResizeObserver(() => resizeCanvas()).observe(els.canvas.parentElement);
   }
