@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#10151c" />
+    <title>一线对决</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="rotate-hint" hidden>请将手机横过来，对战更清楚</div>
+
+    <main id="app">
+      <section id="lobby" class="panel">
+        <p class="eyebrow">跨设备联机 · 左右走位</p>
+        <h1>一线对决</h1>
+        <p class="lead">
+          双方只能左右移动。靠近后攻击，防御会消耗耐久。耐久归零后防御崩溃，需等待恢复。
+        </p>
+        <div class="lobby-actions">
+          <button id="btn-create" class="btn primary" type="button">创建房间</button>
+          <form id="join-form" class="join-form">
+            <label for="room-input">房间码</label>
+            <input
+              id="room-input"
+              maxlength="6"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              placeholder="例如 K7PM"
+            />
+            <button class="btn" type="submit">加入房间</button>
+          </form>
+        </div>
+        <p id="lobby-status" class="status" role="status"></p>
+        <ul class="help">
+          <li>电脑：A / D 或方向键移动，J 攻击，K 防御</li>
+          <li>手机：使用屏幕上的左右、攻击、防御按钮</li>
+          <li>防御成功时不受伤害，但每次格挡消耗 34 点耐久</li>
+        </ul>
+      </section>
+
+      <section id="waiting" class="panel" hidden>
+        <p class="eyebrow">房间已创建</p>
+        <h2>等待对手加入</h2>
+        <p class="code-label">把房间码或链接发给对方</p>
+        <p id="room-code" class="room-code">----</p>
+        <div class="wait-actions">
+          <button id="btn-copy" class="btn primary" type="button">复制邀请链接</button>
+          <button id="btn-cancel" class="btn" type="button">返回大厅</button>
+        </div>
+        <p id="wait-status" class="status"></p>
+      </section>
+
+      <section id="arena-screen" hidden>
+        <header class="hud">
+          <div class="hud-side left">
+            <div class="name-row">
+              <span id="left-name">青锋</span>
+              <span id="left-you" class="you-tag" hidden>你</span>
+            </div>
+            <div class="bar hp"><i id="left-hp-fill"></i></div>
+            <div class="bar-meta"><span>生命</span><span id="left-hp-text">100/100</span></div>
+            <div class="bar guard"><i id="left-guard-fill"></i></div>
+            <div class="bar-meta"><span>耐久</span><span id="left-guard-text">100/100</span></div>
+          </div>
+          <div class="hud-center">
+            <span id="phase-label">准备</span>
+            <span id="room-chip">----</span>
+          </div>
+          <div class="hud-side right">
+            <div class="name-row">
+              <span id="right-you" class="you-tag" hidden>你</span>
+              <span id="right-name">赤焰</span>
+            </div>
+            <div class="bar hp"><i id="right-hp-fill"></i></div>
+            <div class="bar-meta"><span id="right-hp-text">100/100</span><span>生命</span></div>
+            <div class="bar guard"><i id="right-guard-fill"></i></div>
+            <div class="bar-meta"><span id="right-guard-text">100/100</span><span>耐久</span></div>
+          </div>
+        </header>
+
+        <div class="own-guard" id="own-guard">
+          <div class="own-guard-label">
+            <span>我的防御耐久</span>
+            <strong id="own-guard-text">耐久 100/100</strong>
+          </div>
+          <div class="bar guard own"><i id="own-guard-fill"></i></div>
+          <p id="own-guard-hint" class="own-guard-hint">未防御时会缓慢恢复</p>
+        </div>
+
+        <div class="stage-wrap">
+          <canvas id="stage" width="1000" height="460"></canvas>
+          <div id="banner" class="banner" hidden></div>
+        </div>
+
+        <div class="controls" id="controls">
+          <div class="pad">
+            <button class="ctrl move" data-hold="left" type="button">左</button>
+            <button class="ctrl move" data-hold="right" type="button">右</button>
+          </div>
+          <p class="keys-hint">A/D 移动 · J 攻击 · K 防御</p>
+          <div class="acts">
+            <button class="ctrl defend" data-hold="defend" type="button">
+              防御
+              <small id="defend-mini">100</small>
+            </button>
+            <button class="ctrl attack" data-hold="attack" type="button">攻击</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="result" class="overlay" hidden>
+      <div class="panel compact">
+        <p class="eyebrow" id="result-kicker">对局结束</p>
+        <h2 id="result-title">胜利</h2>
+        <p id="result-detail" class="lead"></p>
+        <p id="rematch-status" class="status"></p>
+        <div class="wait-actions">
+          <button id="btn-rematch" class="btn primary" type="button">再来一局</button>
+          <button id="btn-lobby" class="btn" type="button">返回大厅</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="notice" class="overlay" hidden>
+      <div class="panel compact">
+        <h2 id="notice-title">对手已离开</h2>
+        <p id="notice-detail" class="lead">房间已关闭，可以回到大厅重新开局。</p>
+        <button id="btn-notice-lobby" class="btn primary" type="button">返回大厅</button>
+      </div>
+    </div>
+
+    <script src="/client.js"></script>
+  </body>
+</html>
