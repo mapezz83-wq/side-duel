@@ -22,6 +22,11 @@ const CONFIG = {
   guardUnlockAt: 34,
   guardBreakStun: 0.5,
   startCountdown: 3,
+  gravity: 1650,
+  jumpSpeed: 620,
+  bodyHeight: 108,
+  slashBottom: 18,
+  slashTop: 78,
 };
 
 function clamp(v, lo, hi) {
@@ -33,12 +38,17 @@ function createFighter(slot) {
   return {
     slot,
     x: left ? 250 : 750,
+    y: 0,
     facing: left ? 1 : -1,
     hp: CONFIG.maxHp,
     vx: 0,
-    input: { left: false, right: false, attack: false, defend: false },
+    vy: 0,
+    grounded: true,
+    input: { left: false, right: false, attack: false, defend: false, jump: false },
     prevAttack: false,
     attackQueued: false,
+    prevJump: false,
+    jumpQueued: false,
     attackPhase: "idle",
     attackTimer: 0,
     attackCooldown: 0,
@@ -76,13 +86,16 @@ function pushEvent(match, type, extra) {
 
 function applyInput(fighter, raw) {
   const attack = Boolean(raw && raw.attack);
+  const jump = Boolean(raw && raw.jump);
   fighter.input = {
     left: Boolean(raw && raw.left),
     right: Boolean(raw && raw.right),
     attack,
     defend: Boolean(raw && raw.defend),
+    jump,
   };
   if (attack) fighter.attackQueued = true;
+  if (jump) fighter.jumpQueued = true;
 }
 
 function startAttack(fighter) {
@@ -131,8 +144,31 @@ function updateFighter(match, fighter, dt) {
 
   const stunned = fighter.stun > 0;
   const busy = fighter.attackPhase !== "idle";
+  const jumpPressed = fighter.jumpQueued || (fighter.input.jump && !fighter.prevJump);
+  fighter.jumpQueued = false;
+  fighter.prevJump = fighter.input.jump;
+  if (jumpPressed && fighter.grounded && !stunned && !busy) {
+    fighter.vy = CONFIG.jumpSpeed;
+    fighter.grounded = false;
+    fighter.guarding = false;
+  }
+
+  if (!fighter.grounded) {
+    fighter.vy -= CONFIG.gravity * dt;
+    fighter.y += fighter.vy * dt;
+    if (fighter.y <= 0) {
+      fighter.y = 0;
+      fighter.vy = 0;
+      fighter.grounded = true;
+    }
+  }
+
   const wantDefend =
-    fighter.input.defend && !stunned && !busy && canRaiseGuard(fighter);
+    fighter.input.defend &&
+    !stunned &&
+    !busy &&
+    fighter.grounded &&
+    canRaiseGuard(fighter);
 
   if (wantDefend) {
     fighter.guarding = true;
@@ -216,6 +252,12 @@ function tryHit(match, attacker, defender) {
   const toward = Math.sign(defender.x - attacker.x) || attacker.facing;
   if (toward !== attacker.facing) return;
 
+  const slashLo = attacker.y + CONFIG.slashBottom;
+  const slashHi = attacker.y + CONFIG.slashTop;
+  const bodyLo = defender.y;
+  const bodyHi = defender.y + CONFIG.bodyHeight;
+  if (bodyHi < slashLo || bodyLo > slashHi) return;
+
   attacker.attackHit = true;
   if (defender.guarding) {
     defender.blockFlash = 0.22;
@@ -297,6 +339,9 @@ function publicFighter(f) {
   return {
     slot: f.slot,
     x: Math.round(f.x * 10) / 10,
+    y: Math.round(f.y * 10) / 10,
+    vy: Math.round(f.vy),
+    grounded: f.grounded,
     facing: f.facing,
     hp: f.hp,
     vx: Math.round(f.vx),

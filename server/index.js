@@ -12,6 +12,7 @@ const {
   resetMatch,
   snapshot,
 } = require("./game");
+const { createBrain, think } = require("./ai");
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = "0.0.0.0";
@@ -63,8 +64,18 @@ function roomPublic(room) {
 
 function broadcast(room, payload) {
   for (const seat of room.seats) {
-    if (seat) send(seat.ws, payload);
+    if (seat && seat.ws) send(seat.ws, payload);
   }
+}
+
+function startPayload(room) {
+  return {
+    type: "start",
+    code: room.code,
+    mode: room.ai ? "ai" : "pvp",
+    names: room.ai ? ["青锋", "电脑"] : ["青锋", "赤焰"],
+    state: snapshot(room.match),
+  };
 }
 
 function leaveRoom(ws, reason) {
@@ -81,8 +92,13 @@ function leaveRoom(ws, reason) {
   ws.roomCode = null;
   ws.slot = null;
 
+  if (room.ai) {
+    rooms.delete(room.code);
+    return;
+  }
+
   const other = room.seats[0] || room.seats[1];
-  if (other) {
+  if (other && other.ws) {
     send(other.ws, {
       type: "opponent_left",
       reason: reason || "disconnect",
@@ -100,11 +116,29 @@ function startRoom(room) {
   room.match = createMatch();
   room.started = true;
   room.lastActive = Date.now();
-  broadcast(room, {
-    type: "start",
-    code: room.code,
-    state: snapshot(room.match),
-  });
+  broadcast(room, startPayload(room));
+}
+
+function startAiMatch(ws) {
+  if (rooms.size >= MAX_ROOMS) {
+    send(ws, { type: "error", message: "房间已满，请稍后再试" });
+    return;
+  }
+  leaveRoom(ws, "switch");
+  const code = randomCode();
+  const room = {
+    code,
+    ai: true,
+    seats: [{ ws }, { ai: true }],
+    match: createMatch(),
+    brain: createBrain(),
+    started: true,
+    lastActive: Date.now(),
+  };
+  rooms.set(code, room);
+  ws.roomCode = code;
+  ws.slot = 0;
+  send(ws, startPayload(room));
 }
 
 function createRoom(ws) {
@@ -178,6 +212,10 @@ function handleMessage(ws, data) {
     createRoom(ws);
     return;
   }
+  if (type === "ai") {
+    startAiMatch(ws);
+    return;
+  }
   if (type === "join") {
     joinRoom(ws, msg.code);
     return;
@@ -204,10 +242,17 @@ function handleMessage(ws, data) {
   if (type === "rematch") {
     if (!room.match || room.match.phase !== "ended") return;
     room.match.rematch[ws.slot] = true;
+    if (room.ai) {
+      room.match.rematch[1] = true;
+      resetMatch(room.match);
+      room.brain = createBrain();
+      broadcast(room, startPayload(room));
+      return;
+    }
     broadcast(room, { type: "state", state: snapshot(room.match) });
     if (room.match.rematch[0] && room.match.rematch[1]) {
       resetMatch(room.match);
-      broadcast(room, { type: "start", code: room.code, state: snapshot(room.match) });
+      broadcast(room, startPayload(room));
     }
     return;
   }
@@ -287,7 +332,10 @@ wss.on("connection", (ws) => {
 setInterval(() => {
   for (const room of rooms.values()) {
     if (!room.started || !room.match) continue;
-    if (room.match.phase !== "ended") tickMatch(room.match, DT);
+    if (room.match.phase !== "ended") {
+      if (room.ai) applyInput(room.match.fighters[1], think(room.brain, room.match, 1));
+      tickMatch(room.match, DT);
+    }
     broadcast(room, { type: "state", state: snapshot(room.match) });
   }
 }, 1000 / CONFIG.tickHz);
@@ -305,7 +353,7 @@ setInterval(() => {
   for (const [code, room] of rooms) {
     if (now - room.lastActive > ROOM_IDLE_MS) {
       for (const seat of room.seats) {
-        if (seat) {
+        if (seat && seat.ws) {
           send(seat.ws, { type: "error", message: "房间超时已关闭" });
           leaveRoom(seat.ws, "timeout");
         }
