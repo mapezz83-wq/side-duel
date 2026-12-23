@@ -10,6 +10,7 @@ const {
   tickMatch,
   snapshot,
 } = require("../server/game");
+const { createBrain, think, observe } = require("../server/ai");
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -123,6 +124,102 @@ function openClient(port) {
   });
 }
 
+function testJumpAndDodge() {
+  const match = createMatch();
+  skipCountdown(match);
+  closeIn(match);
+
+  applyInput(match.fighters[1], { jump: true });
+  step(match, 0.05, [{}, { jump: true }]);
+  assert(!match.fighters[1].grounded, "jump should leave the ground");
+  assert(match.fighters[1].y > 8, "jump should rise");
+
+  applyInput(match.fighters[1], { jump: true });
+  const risen = match.fighters[1].y;
+  step(match, 0.05, [{}, { jump: true }]);
+  assert(match.fighters[1].vy < CONFIG.jumpSpeed, "holding jump must not add a second jump");
+  assert(match.fighters[1].y !== risen || match.fighters[1].vy < CONFIG.jumpSpeed, "no double jump");
+
+  let peak = match.fighters[1].y;
+  for (let i = 0; i < 40; i += 1) {
+    step(match, 1 / CONFIG.tickHz);
+    peak = Math.max(peak, match.fighters[1].y);
+    if (match.fighters[1].grounded && i > 4) break;
+  }
+  assert(peak > 40, "jump arc should reach a useful height, peak=" + peak);
+  assert(match.fighters[1].grounded, "fighter should land");
+  assert(match.fighters[1].y === 0, "landed height should be 0");
+
+  closeIn(match);
+  applyInput(match.fighters[1], { jump: true });
+  step(match, 0.18, [{}, {}]);
+  assert(match.fighters[1].y > 48, "defender should be high enough to dodge");
+  applyInput(match.fighters[0], { attack: true });
+  step(match, 0.22, [{ attack: true }, {}]);
+  assert(match.fighters[1].hp === CONFIG.maxHp, "high jump should dodge a grounded slash");
+
+  const grounded = createMatch();
+  skipCountdown(grounded);
+  closeIn(grounded);
+  applyInput(grounded.fighters[0], { attack: true });
+  step(grounded, 0.22, [{ attack: true }, {}]);
+  assert(grounded.fighters[1].hp === CONFIG.maxHp - CONFIG.attackDamage, "grounded slash still hits");
+}
+
+function testAiUsesVisibleState() {
+  const match = createMatch();
+  skipCountdown(match);
+  const view = observe(match, 1);
+  assert(!("input" in view.foe), "AI observation must not include opponent inputs");
+  const brain = createBrain();
+  match.fighters[0].input.attack = true;
+  const plan = think(brain, match, 1, () => 0);
+  assert(!plan.defend, "AI should not react before its delay");
+}
+
+async function testAiClient() {
+  const port = 3457;
+  const child = spawn(process.execPath, [path.join(__dirname, "..", "server", "index.js")], {
+    env: { ...process.env, PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("ai server start timeout")), 4000);
+    child.stdout.on("data", (buf) => {
+      if (String(buf).includes("一线对决已启动")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.on("exit", (code) => reject(new Error(`ai server exited ${code}`)));
+  });
+
+  try {
+    const a = await openClient(port);
+    a.send(JSON.stringify({ type: "ai" }));
+    const started = await waitFor(a, (m) => m.type === "start");
+    assert(started.mode === "ai", "AI match should start without a second player");
+    assert(started.names[1] === "电脑", "AI opponent is named 电脑");
+    const fight = await waitFor(a, (m) => m.type === "state" && m.state.phase === "fight", 5000);
+    const startX = fight.state.fighters[1].x;
+    let moved = false;
+    let jumped = false;
+    const deadline = Date.now() + 3500;
+    while (Date.now() < deadline) {
+      const stateMsg = await waitFor(a, (m) => m.type === "state", 1000);
+      if (Math.abs(stateMsg.state.fighters[1].x - startX) > 12) moved = true;
+      if (stateMsg.state.fighters[1].y > 8) jumped = true;
+      if (moved) break;
+    }
+    assert(moved, "AI should move toward the fight");
+    assert(fight.state.fighters[1].hp === 100, "AI uses the same health");
+    a.close();
+    void jumped;
+  } finally {
+    child.kill("SIGTERM");
+  }
+}
+
 async function testTwoClients() {
   const port = 3456;
   const child = spawn(process.execPath, [path.join(__dirname, "..", "server", "index.js")], {
@@ -180,7 +277,10 @@ async function testTwoClients() {
 async function main() {
   testGuardDurability();
   testUnguardedHitAndWin();
+  testJumpAndDodge();
+  testAiUsesVisibleState();
   await testTwoClients();
+  await testAiClient();
   console.log("sim-test: ok");
 }
 
