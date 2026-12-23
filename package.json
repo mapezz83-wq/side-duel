@@ -1,0 +1,19 @@
+{
+  "name": "side-duel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "2D 横版左右对战：创建房间码即可跨设备联机",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "build": "node -e \"console.log('side-duel: static client, no compile step')\"",
+    "test": "node scripts/sim-test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  }
+}
