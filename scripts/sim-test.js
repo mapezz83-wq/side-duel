@@ -1,0 +1,190 @@
+"use strict";
+
+const { spawn } = require("child_process");
+const path = require("path");
+const WebSocket = require("ws");
+const {
+  CONFIG,
+  createMatch,
+  applyInput,
+  tickMatch,
+  snapshot,
+} = require("../server/game");
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+function step(match, seconds, inputs) {
+  const dt = 1 / CONFIG.tickHz;
+  const ticks = Math.round(seconds * CONFIG.tickHz);
+  for (let i = 0; i < ticks; i += 1) {
+    if (inputs) {
+      applyInput(match.fighters[0], inputs[0] || {});
+      applyInput(match.fighters[1], inputs[1] || {});
+    }
+    tickMatch(match, dt);
+  }
+}
+
+function skipCountdown(match) {
+  step(match, CONFIG.startCountdown + 0.05);
+  assert(match.phase === "fight", "countdown should enter fight");
+}
+
+function closeIn(match) {
+  match.fighters[0].x = 470;
+  match.fighters[1].x = 530;
+}
+
+function testGuardDurability() {
+  const match = createMatch();
+  skipCountdown(match);
+  closeIn(match);
+
+  applyInput(match.fighters[1], { defend: true });
+  step(match, 0.05, [{}, { defend: true }]);
+  assert(match.fighters[1].guarding, "defender should be guarding");
+
+  applyInput(match.fighters[0], { attack: true });
+  step(match, 0.25, [{ attack: true }, { defend: true }]);
+  assert(match.fighters[1].hp === CONFIG.maxHp, "guarded hit should deal no HP damage");
+  assert(
+    Math.abs(match.fighters[1].guard - (CONFIG.guardMax - CONFIG.guardHitCost)) < 0.2,
+    `first block should cost ${CONFIG.guardHitCost}, got ${match.fighters[1].guard}`
+  );
+
+  applyInput(match.fighters[0], { attack: false });
+  step(match, CONFIG.attackCooldown, [{}, { defend: true }]);
+  applyInput(match.fighters[0], { attack: true });
+  step(match, 0.25, [{ attack: true }, { defend: true }]);
+  applyInput(match.fighters[0], { attack: false });
+  step(match, CONFIG.attackCooldown, [{}, { defend: true }]);
+  applyInput(match.fighters[0], { attack: true });
+  step(match, 0.25, [{ attack: true }, { defend: true }]);
+
+  assert(match.fighters[1].guardBroken, "three blocks should break guard");
+  assert(match.fighters[1].guard === 0, "broken guard durability should be 0");
+  assert(!match.fighters[1].guarding, "broken guard cannot stay up");
+  assert(match.fighters[1].hp === CONFIG.maxHp, "blocks should still prevent HP loss");
+
+  applyInput(match.fighters[1], { defend: true });
+  step(match, 0.2, [{}, { defend: true }]);
+  assert(!match.fighters[1].guarding, "cannot defend while broken");
+
+  applyInput(match.fighters[1], { defend: false });
+  step(match, CONFIG.guardRecoverDelay + 0.6);
+  assert(match.fighters[1].guard > 0, "durability should recover when not defending");
+  const snap = snapshot(match);
+  assert(typeof snap.fighters[1].guard === "number", "snapshot exposes guard durability");
+}
+
+function testUnguardedHitAndWin() {
+  const match = createMatch();
+  skipCountdown(match);
+  closeIn(match);
+  for (let i = 0; i < 9; i += 1) {
+    applyInput(match.fighters[0], { attack: true });
+    step(match, 0.25, [{ attack: true }, {}]);
+    applyInput(match.fighters[0], { attack: false });
+    step(match, CONFIG.attackCooldown + 0.05, [{}, {}]);
+    closeIn(match);
+  }
+  assert(match.fighters[1].hp === 0, `expected KO, hp=${match.fighters[1].hp}`);
+  assert(match.phase === "ended", "match should end at 0 HP");
+  assert(match.winner === 0, "attacker should win");
+}
+
+function waitFor(ws, pred, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout waiting for message")), timeout);
+    const onMsg = (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      if (pred(msg)) {
+        clearTimeout(timer);
+        ws.off("message", onMsg);
+        resolve(msg);
+      }
+    };
+    ws.on("message", onMsg);
+  });
+}
+
+function openClient(port) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    ws.on("open", () => resolve(ws));
+    ws.on("error", reject);
+  });
+}
+
+async function testTwoClients() {
+  const port = 3456;
+  const child = spawn(process.execPath, [path.join(__dirname, "..", "server", "index.js")], {
+    env: { ...process.env, PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("server start timeout")), 4000);
+    child.stdout.on("data", (buf) => {
+      if (String(buf).includes("一线对决已启动")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.on("exit", (code) => reject(new Error(`server exited ${code}`)));
+  });
+
+  try {
+    const a = await openClient(port);
+    const b = await openClient(port);
+    a.send(JSON.stringify({ type: "create" }));
+    const created = await waitFor(a, (m) => m.type === "created");
+    assert(created.code && created.code.length === 4, "room code should be 4 chars");
+    b.send(JSON.stringify({ type: "join", code: created.code }));
+    const startedA = await waitFor(a, (m) => m.type === "start");
+    const startedB = await waitFor(b, (m) => m.type === "start");
+    assert(startedA.state.fighters.length === 2, "start state has two fighters");
+    assert(startedB.state.config.guardMax === 100, "guard max is 100");
+
+    const fight = await waitFor(a, (m) => m.type === "state" && m.state.phase === "fight", 5000);
+    assert(fight.state.phase === "fight", "server should enter fight");
+
+    for (let i = 0; i < 20; i += 1) {
+      a.send(JSON.stringify({ type: "input", right: true }));
+      b.send(JSON.stringify({ type: "input", left: true }));
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    a.send(JSON.stringify({ type: "input", attack: true }));
+    const hitState = await waitFor(
+      a,
+      (m) => m.type === "state" && (m.state.fighters[1].hp < 100 || m.state.events.some((e) => e.type === "hit" || e.type === "block")),
+      3000
+    );
+    assert(hitState.state.fighters[0].hp <= 100, "hp stays capped");
+
+    a.close();
+    const left = await waitFor(b, (m) => m.type === "opponent_left");
+    assert(left.type === "opponent_left", "remaining player is told about disconnect");
+    b.close();
+  } finally {
+    child.kill("SIGTERM");
+  }
+}
+
+async function main() {
+  testGuardDurability();
+  testUnguardedHitAndWin();
+  await testTwoClients();
+  console.log("sim-test: ok");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
