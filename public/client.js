@@ -34,6 +34,7 @@
   let shake = 0;
   let screen = "lobby";
   let rematchSent = false;
+  const view = { dpr: 1, scale: 1, ox: 0, oy: 0, cssW: 1, cssH: 1 };
 
   function wsUrl() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -544,6 +545,17 @@
 
   function draw() {
     const now = performance.now();
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.fillStyle = "#15202c";
+    ctx.fillRect(0, 0, view.cssW, view.cssH);
+    ctx.setTransform(
+      view.dpr * view.scale,
+      0,
+      0,
+      view.dpr * view.scale,
+      view.dpr * view.ox,
+      view.dpr * view.oy
+    );
     ctx.save();
     if (shake > 0) {
       ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
@@ -615,10 +627,32 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     els.canvas.width = Math.round(cssW * dpr);
     els.canvas.height = Math.round(cssH * dpr);
-    const scale = Math.min(cssW / 1000, cssH / 460);
-    const ox = (cssW - 1000 * scale) / 2;
-    const oy = (cssH - 460 * scale) / 2;
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+
+    const viewW = 1000;
+    const viewH = 460;
+    const groundY = 360;
+    const jumpHeadY = 118;
+    const scale = cssW / viewW;
+    const controls = document.getElementById("controls").getBoundingClientRect();
+    const overlap = Math.max(0, rect.bottom - controls.top);
+    const feetLimit = cssH - overlap - 6;
+    let oy = feetLimit - groundY * scale;
+    const headY = oy + jumpHeadY * scale;
+    if (headY < 4) {
+      const shift = 4 - headY;
+      if (oy + shift + groundY * scale <= feetLimit + 1) oy += shift;
+    }
+    if (oy + viewH * scale < cssH && overlap === 0) {
+      oy = cssH - viewH * scale;
+    }
+
+    view.dpr = dpr;
+    view.scale = scale;
+    view.ox = 0;
+    view.oy = oy;
+    view.cssW = cssW;
+    view.cssH = cssH;
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * view.ox, dpr * view.oy);
   }
 
   const pointers = {

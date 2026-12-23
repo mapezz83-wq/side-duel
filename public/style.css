@@ -315,7 +315,7 @@ h1 { font-size: clamp(38px, 8vw, 54px); letter-spacing: 0.04em; }
   border-radius: 18px;
   overflow: hidden;
   border: 1px solid rgba(224, 194, 122, 0.16);
-  background: #0d141c;
+  background: #15202c;
   box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.28);
 }
 
@@ -563,6 +563,7 @@ body.touch-ui .swipe-zone { display: flex; }
   #lobby.panel, #waiting.panel { margin: 12px auto; padding: 16px 18px; }
   .lobby-mark { display: none; }
   #arena-screen {
+    position: relative;
     padding:
       calc(4px + env(safe-area-inset-top))
       calc(8px + env(safe-area-inset-right))
@@ -570,11 +571,26 @@ body.touch-ui .swipe-zone { display: flex; }
       calc(8px + env(safe-area-inset-left));
     gap: 4px;
   }
-  .hud { gap: 6px; padding: 6px 8px; }
-  .name-row { margin-bottom: 3px; font-size: 13px; }
+  .hud { gap: 6px; padding: 4px 8px; }
+  .name-row { margin-bottom: 2px; font-size: 13px; }
   .bar { height: 8px; }
-  .bar.guard { height: 7px; margin-top: 4px; }
-  .bar-meta { font-size: 11px; }
+  .bar.guard { height: 7px; margin-top: 2px; }
+  .bar-meta { font-size: 11px; margin-top: 2px; }
+  .stage-wrap { border-radius: 14px; }
+  .controls {
+    position: absolute;
+    left: calc(8px + env(safe-area-inset-left));
+    right: calc(8px + env(safe-area-inset-right));
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    z-index: 3;
+    pointer-events: none;
+  }
+  .controls .swipe-zone,
+  .controls .pad,
+  .controls .acts,
+  .controls .ctrl {
+    pointer-events: auto;
+  }
   .controls { gap: 10px; }
   .pad { gap: 10px; }
   .swipe-zone {
