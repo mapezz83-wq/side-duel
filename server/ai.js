@@ -89,6 +89,10 @@ function decide(view, rng) {
     return { ...idle, ...toward, jump: hop };
   }
 
+  if (me.grounded && dist < 78 && rng() < 0.08) {
+    return { ...idle, ...toward, jump: true };
+  }
+
   if (me.attackCooldown <= 0 && me.attackPhase === "idle" && rng() < 0.82) {
     return { ...idle, attack: true };
   }

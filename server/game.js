@@ -27,6 +27,7 @@ const CONFIG = {
   bodyHeight: 108,
   slashBottom: 18,
   slashTop: 78,
+  crossClearance: 86,
 };
 
 function clamp(v, lo, hi) {
@@ -214,7 +215,14 @@ function updateFighter(match, fighter, dt) {
   fighter.x = clamp(fighter.x + fighter.vx * dt, CONFIG.minX, CONFIG.maxX);
 }
 
+function canPassOver(a, b) {
+  if (!a.grounded && a.y >= b.y + CONFIG.crossClearance) return true;
+  if (!b.grounded && b.y >= a.y + CONFIG.crossClearance) return true;
+  return false;
+}
+
 function separate(a, b) {
+  if (canPassOver(a, b)) return;
   const minDist = CONFIG.bodyRadius * 2;
   const dx = b.x - a.x;
   const dist = Math.abs(dx) || 0.0001;
