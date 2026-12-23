@@ -29,7 +29,8 @@
           双方手持长剑与圆盾，只能左右移动。靠近后挥剑攻击，举盾防御会消耗耐久。
         </p>
         <div class="lobby-actions">
-          <button id="btn-create" class="btn primary" type="button">创建房间</button>
+          <button id="btn-ai" class="btn primary" type="button">人机对战</button>
+          <button id="btn-create" class="btn" type="button">创建房间</button>
           <form id="join-form" class="join-form">
             <label for="room-input">房间码</label>
             <input
@@ -45,9 +46,10 @@
         </div>
         <p id="lobby-status" class="status" role="status"></p>
         <ul class="help">
-          <li>电脑：A / D 或方向键移动，J 攻击，K 防御</li>
-          <li>手机：使用屏幕上的左右、攻击、防御按钮</li>
+          <li>电脑：A / D 或方向键移动，W 或空格跳跃，J 攻击，K 防御</li>
+          <li>手机：左侧左右滑动移动，右下角跳跃、防御、攻击</li>
           <li>防御成功时不受伤害，但每次格挡消耗 34 点耐久</li>
+          <li>跳到足够高时，可以躲开贴地的横斩</li>
         </ul>
       </section>
 
@@ -99,14 +101,21 @@
         </div>
 
         <div class="controls" id="controls">
-          <div class="pad">
-            <button class="ctrl move" data-hold="left" type="button">左</button>
-            <button class="ctrl move" data-hold="right" type="button">右</button>
+          <div class="swipe-zone" id="swipe-zone" role="application" aria-label="左右滑动移动">
+            <div class="swipe-track">
+              <span class="swipe-knob" id="swipe-knob"></span>
+            </div>
+            <span class="swipe-label" id="swipe-label">左右滑动</span>
           </div>
-          <p class="keys-hint">A/D 移动 · J 攻击 · K 防御</p>
-          <div class="acts">
-            <button class="ctrl defend" data-hold="defend" type="button">防御</button>
-            <button class="ctrl attack" data-hold="attack" type="button">攻击</button>
+          <div class="pad" role="group" aria-label="移动">
+            <button class="ctrl move" data-hold="left" type="button" aria-label="向左移动">左</button>
+            <button class="ctrl move" data-hold="right" type="button" aria-label="向右移动">右</button>
+          </div>
+          <p class="keys-hint">A/D 移动 · W/空格 跳跃 · J 攻击 · K 防御</p>
+          <div class="acts" role="group" aria-label="战斗">
+            <button class="ctrl jump" data-hold="jump" type="button" aria-label="跳跃">跳跃</button>
+            <button class="ctrl defend" data-hold="defend" type="button" aria-label="防御">防御</button>
+            <button class="ctrl attack" data-hold="attack" type="button" aria-label="攻击">攻击</button>
           </div>
         </div>
       </section>

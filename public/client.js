@@ -1,7 +1,8 @@
 (() => {
-  const NAMES = ["青锋", "赤焰"];
-  const keys = { left: false, right: false, attack: false, defend: false };
-  const held = { left: false, right: false, attack: false, defend: false };
+  let names = ["青锋", "赤焰"];
+  const keys = { left: false, right: false, attack: false, defend: false, jump: false };
+  const held = { left: false, right: false, attack: false, defend: false, jump: false };
+  const swipe = { id: null, originX: 0, dir: 0 };
 
   const els = {
     lobby: document.getElementById("lobby"),
@@ -60,6 +61,7 @@
       right: keys.right || held.right,
       attack: keys.attack || held.attack,
       defend: keys.defend || held.defend,
+      jump: keys.jump || held.jump,
     };
   }
 
@@ -119,6 +121,9 @@
     }
     if (msg.type === "start") {
       room = msg.code || room;
+      names = Array.isArray(msg.names) && msg.names.length === 2 ? msg.names : ["青锋", "赤焰"];
+      els.roomChip.textContent = msg.mode === "ai" ? "人机" : room;
+      if (msg.mode === "ai") history.replaceState(null, "", location.pathname);
       seenEvents = new Set();
       floats = [];
       sparks = [];
@@ -198,7 +203,7 @@
   }
 
   function fighterName(i) {
-    return NAMES[i] || `玩家${i + 1}`;
+    return names[i] || `玩家${i + 1}`;
   }
 
   function setBar(fill, text, value, max) {
@@ -283,8 +288,10 @@
 
   function resetToLobby() {
     room = "";
+    names = ["青锋", "赤焰"];
     state = null;
     prevState = null;
+    endSwipe();
     els.notice.hidden = true;
     els.result.hidden = true;
     history.replaceState(null, "", location.pathname);
@@ -405,20 +412,25 @@
 
   function drawFighter(f, palette, t, from) {
     const x = from ? lerp(from.x, f.x, t) : f.x;
+    const lift = from ? lerp(from.y || 0, f.y || 0, t) : f.y || 0;
     const ground = 360;
-    const moving = Math.abs(f.vx) > 12;
+    const airborne = lift > 2;
+    const moving = Math.abs(f.vx) > 12 && !airborne;
     const walk = moving ? Math.sin(performance.now() / 90) : 0;
-    const bob = moving ? Math.abs(walk) * 2.2 : Math.sin(performance.now() / 420) * 0.8;
+    const bob = airborne ? 0 : moving ? Math.abs(walk) * 2.2 : Math.sin(performance.now() / 420) * 0.8;
     const hitNudge = f.hitFlash ? -6 : 0;
 
     ctx.save();
-    ctx.translate(x + hitNudge * f.facing, ground - bob);
-    ctx.scale(f.facing, 1);
-
+    ctx.translate(x + hitNudge * f.facing, ground);
     ctx.fillStyle = "rgba(0,0,0,0.28)";
     ctx.beginPath();
-    ctx.ellipse(0, 2, 26, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 2, Math.max(12, 26 - lift * 0.08), 6, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x + hitNudge * f.facing, ground - bob - lift);
+    ctx.scale(f.facing, 1);
 
     if (f.hitFlash) {
       ctx.fillStyle = "rgba(255,255,255,0.2)";
@@ -609,27 +621,145 @@
     ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
   }
 
+  const pointers = {
+    left: new Set(),
+    right: new Set(),
+    attack: new Set(),
+    defend: new Set(),
+    jump: new Set(),
+  };
+
+  function setSwipe(dir, knob) {
+    swipe.dir = dir;
+    held.left = dir < 0;
+    held.right = dir > 0;
+    const zone = document.getElementById("swipe-zone");
+    const label = document.getElementById("swipe-label");
+    zone.classList.toggle("active", swipe.id !== null);
+    zone.classList.toggle("dir-left", dir < 0);
+    zone.classList.toggle("dir-right", dir > 0);
+    zone.style.setProperty("--knob", `${knob}px`);
+    label.textContent = dir < 0 ? "向左" : dir > 0 ? "向右" : "左右滑动";
+    sendInput();
+  }
+
+  function endSwipe(pointerId) {
+    if (swipe.id === null || (pointerId !== undefined && pointerId !== swipe.id)) return;
+    swipe.id = null;
+    setSwipe(0, 0);
+  }
+
+  function bindSwipe(zone) {
+    zone.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (swipe.id !== null) return;
+      e.preventDefault();
+      document.body.classList.add("touch-ui");
+      swipe.id = e.pointerId;
+      swipe.originX = e.clientX;
+      try {
+        zone.setPointerCapture(e.pointerId);
+      } catch {
+        /* older browsers */
+      }
+      setSwipe(0, 0);
+    });
+    zone.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== swipe.id) return;
+      const dx = e.clientX - swipe.originX;
+      const limit = 46;
+      const knob = Math.max(-limit, Math.min(limit, dx));
+      const dir = dx <= -16 ? -1 : dx >= 16 ? 1 : 0;
+      setSwipe(dir, knob);
+    });
+    const stop = (e) => {
+      if (e.pointerId !== swipe.id) return;
+      endSwipe(e.pointerId);
+    };
+    zone.addEventListener("pointerup", stop);
+    zone.addEventListener("pointercancel", stop);
+    zone.addEventListener("lostpointercapture", stop);
+  }
+
+  bindSwipe(document.getElementById("swipe-zone"));
+  window.addEventListener(
+    "touchstart",
+    () => {
+      document.body.classList.add("touch-ui");
+    },
+    { passive: true }
+  );
+
+  function syncHeld() {
+    for (const action of Object.keys(held)) {
+      held[action] = pointers[action].size > 0;
+      const btn = document.querySelector(`[data-hold="${action}"]`);
+      if (btn) btn.classList.toggle("active", held[action]);
+    }
+    held.left = held.left || swipe.dir < 0;
+    held.right = held.right || swipe.dir > 0;
+    sendInput();
+  }
+
+  function releasePointer(pointerId) {
+    let changed = false;
+    for (const action of Object.keys(pointers)) {
+      if (pointers[action].delete(pointerId)) changed = true;
+    }
+    if (changed) syncHeld();
+  }
+
+  function releaseAllHolds() {
+    let changed = false;
+    for (const action of Object.keys(pointers)) {
+      if (pointers[action].size) {
+        pointers[action].clear();
+        changed = true;
+      }
+    }
+    if (changed) syncHeld();
+    if (swipe.id !== null) endSwipe();
+  }
+
   function bindHold(btn) {
     const action = btn.getAttribute("data-hold");
-    const down = (e) => {
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
-      held[action] = true;
-      btn.classList.add("active");
-      sendInput();
-    };
-    const up = (e) => {
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture is unavailable in a few older browsers */
+      }
+      pointers[action].add(e.pointerId);
+      syncHeld();
+    });
+    const end = (e) => {
       e.preventDefault();
-      held[action] = false;
-      btn.classList.remove("active");
-      sendInput();
+      releasePointer(e.pointerId);
     };
-    btn.addEventListener("pointerdown", down);
-    btn.addEventListener("pointerup", up);
-    btn.addEventListener("pointercancel", up);
-    btn.addEventListener("pointerleave", up);
+    btn.addEventListener("pointerup", end);
+    btn.addEventListener("pointercancel", end);
+    btn.addEventListener("lostpointercapture", end);
+    btn.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
   document.querySelectorAll("[data-hold]").forEach(bindHold);
+  window.addEventListener("pointerup", (e) => releasePointer(e.pointerId));
+  window.addEventListener("pointercancel", (e) => releasePointer(e.pointerId));
+  window.addEventListener("blur", releaseAllHolds);
+  window.addEventListener("pagehide", releaseAllHolds);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) releaseAllHolds();
+  });
+  document.addEventListener("gesturestart", (e) => e.preventDefault());
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (document.body.classList.contains("playing")) e.preventDefault();
+    },
+    { passive: false }
+  );
 
   const keyMap = {
     KeyA: "left",
@@ -638,6 +768,8 @@
     ArrowRight: "right",
     KeyJ: "attack",
     KeyK: "defend",
+    KeyW: "jump",
+    Space: "jump",
   };
 
   window.addEventListener("keydown", (e) => {
@@ -654,6 +786,15 @@
     if (!action) return;
     keys[action] = false;
     sendInput();
+  });
+
+  document.getElementById("btn-ai").addEventListener("click", () => {
+    connect();
+    const tryAi = () => {
+      if (ws && ws.readyState === 1) send({ type: "ai" });
+      else setTimeout(tryAi, 80);
+    };
+    tryAi();
   });
 
   document.getElementById("btn-create").addEventListener("click", () => {
