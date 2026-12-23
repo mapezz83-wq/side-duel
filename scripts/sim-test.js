@@ -96,6 +96,62 @@ function testUnguardedHitAndWin() {
   assert(match.winner === 0, "attacker should win");
 }
 
+function testCrossOverAndFacing() {
+  const ground = createMatch();
+  skipCountdown(ground);
+  ground.fighters[0].x = 470;
+  ground.fighters[1].x = 500;
+  step(ground, 0.4, [{ right: true }, { left: true }]);
+  assert(
+    ground.fighters[1].x - ground.fighters[0].x >= CONFIG.bodyRadius * 2 - 0.5,
+    "grounded fighters should not walk through each other"
+  );
+  assert(ground.fighters[0].facing === 1 && ground.fighters[1].facing === -1, "fighters face each other");
+
+  const low = createMatch();
+  skipCountdown(low);
+  low.fighters[0].x = 470;
+  low.fighters[1].x = 530;
+  applyInput(low.fighters[0], { jump: true, right: true });
+  step(low, 0.05, [{ jump: true, right: true }, {}]);
+  assert(low.fighters[0].y < CONFIG.crossClearance, "early jump is still below clearance");
+  step(low, 0.08, [{ right: true }, {}]);
+  assert(low.fighters[0].x < low.fighters[1].x, "a low jump should still be blocked");
+
+  const cross = createMatch();
+  skipCountdown(cross);
+  cross.fighters[0].x = 455;
+  cross.fighters[1].x = 530;
+  applyInput(cross.fighters[0], { jump: true });
+  for (let i = 0; i < 12 && cross.fighters[0].y < CONFIG.crossClearance; i += 1) {
+    step(cross, 1 / CONFIG.tickHz, [{ right: true }, {}]);
+  }
+  assert(cross.fighters[0].y >= CONFIG.crossClearance, "jump should reach clearance, y=" + cross.fighters[0].y);
+  let crossed = false;
+  let sawAirborneOverlap = false;
+  for (let i = 0; i < 24; i += 1) {
+    step(cross, 1 / CONFIG.tickHz, [{ right: true }, {}]);
+    if (!cross.fighters[0].grounded && Math.abs(cross.fighters[0].x - cross.fighters[1].x) < CONFIG.bodyRadius) {
+      sawAirborneOverlap = true;
+    }
+    if (cross.fighters[0].x > cross.fighters[1].x + CONFIG.bodyRadius) {
+      crossed = true;
+      break;
+    }
+  }
+  assert(sawAirborneOverlap, "high jump should be able to overlap the opponent");
+  assert(crossed, "fighter should land on the other side");
+  step(cross, 0.45, [{}, {}]);
+  assert(cross.fighters[0].grounded, "jumper should land");
+  assert(cross.fighters[0].x > cross.fighters[1].x, "jumper stays on the far side after landing");
+  assert(
+    cross.fighters[1].x + CONFIG.bodyRadius * 2 <= cross.fighters[0].x + 0.6,
+    "landed fighters should separate"
+  );
+  assert(cross.fighters[0].facing === -1, "after crossing, left starter should face left toward opponent");
+  assert(cross.fighters[1].facing === 1, "opponent should turn to face the crossed fighter");
+}
+
 function waitFor(ws, pred, timeout = 4000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("timeout waiting for message")), timeout);
@@ -278,6 +334,7 @@ async function main() {
   testGuardDurability();
   testUnguardedHitAndWin();
   testJumpAndDodge();
+  testCrossOverAndFacing();
   testAiUsesVisibleState();
   await testTwoClients();
   await testAiClient();
