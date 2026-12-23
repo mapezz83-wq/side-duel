@@ -7,20 +7,26 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#10151c" />
+    <meta name="theme-color" content="#0c1118" />
     <title>一线对决</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
+    <div class="ambient" aria-hidden="true"></div>
     <div id="rotate-hint" hidden>请将手机横过来，对战更清楚</div>
 
     <main id="app">
-      <section id="lobby" class="panel">
+      <section id="lobby" class="panel lobby-panel">
+        <div class="lobby-mark" aria-hidden="true">
+          <span class="mini-fighter teal"></span>
+          <span class="mini-blade"></span>
+          <span class="mini-fighter coral"></span>
+        </div>
         <p class="eyebrow">跨设备联机 · 左右走位</p>
         <h1>一线对决</h1>
         <p class="lead">
-          双方只能左右移动。靠近后攻击，防御会消耗耐久。耐久归零后防御崩溃，需等待恢复。
+          双方手持长剑与圆盾，只能左右移动。靠近后挥剑攻击，举盾防御会消耗耐久。
         </p>
         <div class="lobby-actions">
           <button id="btn-create" class="btn primary" type="button">创建房间</button>
@@ -45,7 +51,7 @@
         </ul>
       </section>
 
-      <section id="waiting" class="panel" hidden>
+      <section id="waiting" class="panel waiting-panel" hidden>
         <p class="eyebrow">房间已创建</p>
         <h2>等待对手加入</h2>
         <p class="code-label">把房间码或链接发给对方</p>
@@ -61,13 +67,14 @@
         <header class="hud">
           <div class="hud-side left">
             <div class="name-row">
+              <span class="pip teal"></span>
               <span id="left-name">青锋</span>
               <span id="left-you" class="you-tag" hidden>你</span>
             </div>
-            <div class="bar hp"><i id="left-hp-fill"></i></div>
             <div class="bar-meta"><span>生命</span><span id="left-hp-text">100/100</span></div>
+            <div class="bar hp"><i id="left-hp-fill"></i></div>
+            <div class="bar-meta guard-meta"><span>耐久</span><span id="left-guard-text">100/100</span></div>
             <div class="bar guard"><i id="left-guard-fill"></i></div>
-            <div class="bar-meta"><span>耐久</span><span id="left-guard-text">100/100</span></div>
           </div>
           <div class="hud-center">
             <span id="phase-label">准备</span>
@@ -77,22 +84,14 @@
             <div class="name-row">
               <span id="right-you" class="you-tag" hidden>你</span>
               <span id="right-name">赤焰</span>
+              <span class="pip coral"></span>
             </div>
-            <div class="bar hp"><i id="right-hp-fill"></i></div>
             <div class="bar-meta"><span id="right-hp-text">100/100</span><span>生命</span></div>
+            <div class="bar hp"><i id="right-hp-fill"></i></div>
+            <div class="bar-meta guard-meta"><span id="right-guard-text">100/100</span><span>耐久</span></div>
             <div class="bar guard"><i id="right-guard-fill"></i></div>
-            <div class="bar-meta"><span id="right-guard-text">100/100</span><span>耐久</span></div>
           </div>
         </header>
-
-        <div class="own-guard" id="own-guard">
-          <div class="own-guard-label">
-            <span>我的防御耐久</span>
-            <strong id="own-guard-text">耐久 100/100</strong>
-          </div>
-          <div class="bar guard own"><i id="own-guard-fill"></i></div>
-          <p id="own-guard-hint" class="own-guard-hint">未防御时会缓慢恢复</p>
-        </div>
 
         <div class="stage-wrap">
           <canvas id="stage" width="1000" height="460"></canvas>
@@ -106,10 +105,7 @@
           </div>
           <p class="keys-hint">A/D 移动 · J 攻击 · K 防御</p>
           <div class="acts">
-            <button class="ctrl defend" data-hold="defend" type="button">
-              防御
-              <small id="defend-mini">100</small>
-            </button>
+            <button class="ctrl defend" data-hold="defend" type="button">防御</button>
             <button class="ctrl attack" data-hold="attack" type="button">攻击</button>
           </div>
         </div>
@@ -117,7 +113,7 @@
     </main>
 
     <div id="result" class="overlay" hidden>
-      <div class="panel compact">
+      <div class="panel compact result-panel">
         <p class="eyebrow" id="result-kicker">对局结束</p>
         <h2 id="result-title">胜利</h2>
         <p id="result-detail" class="lead"></p>

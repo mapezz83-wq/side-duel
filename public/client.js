@@ -16,10 +16,6 @@
     notice: document.getElementById("notice"),
     banner: document.getElementById("banner"),
     canvas: document.getElementById("stage"),
-    ownGuardText: document.getElementById("own-guard-text"),
-    ownGuardFill: document.getElementById("own-guard-fill"),
-    ownGuardHint: document.getElementById("own-guard-hint"),
-    defendMini: document.getElementById("defend-mini"),
     phase: document.getElementById("phase-label"),
   };
 
@@ -32,6 +28,9 @@
   let lastStateAt = 0;
   let seenEvents = new Set();
   let floats = [];
+  let sparks = [];
+  let shards = [];
+  let shake = 0;
   let screen = "lobby";
   let rematchSent = false;
 
@@ -51,9 +50,7 @@
     els.waiting.hidden = name !== "waiting";
     els.arena.hidden = name !== "arena";
     document.body.classList.toggle("playing", name === "arena");
-    if (name !== "arena") {
-      els.result.hidden = true;
-    }
+    if (name !== "arena") els.result.hidden = true;
   }
 
   function currentInput() {
@@ -124,6 +121,8 @@
       room = msg.code || room;
       seenEvents = new Set();
       floats = [];
+      sparks = [];
+      shards = [];
       rematchSent = false;
       document.getElementById("btn-rematch").disabled = false;
       applyState(msg.state);
@@ -141,9 +140,7 @@
       showNotice("对手已离开", msg.message || "对手断开了连接，房间已关闭。");
       return;
     }
-    if (msg.type === "left") {
-      resetToLobby();
-    }
+    if (msg.type === "left") resetToLobby();
   }
 
   function applyState(next) {
@@ -156,16 +153,46 @@
     else els.result.hidden = true;
   }
 
+  function burst(x, y, color, n) {
+    for (let i = 0; i < n; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const s = 40 + Math.random() * 90;
+      sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 20,
+        life: 0.28 + Math.random() * 0.18,
+        color,
+      });
+    }
+  }
+
   function consumeEvents(events) {
     for (const ev of events) {
       if (seenEvents.has(ev.id)) continue;
       seenEvents.add(ev.id);
       if (ev.type === "hit") {
         floats.push({ text: `-${ev.damage}`, x: ev.x, color: "#ffb4a8", life: 0.8 });
+        burst(ev.x, 280, "#ffb4a8", 10);
+        shake = 6;
       } else if (ev.type === "block") {
         floats.push({ text: "格挡", x: ev.x, color: "#f0d78c", life: 0.7 });
+        burst(ev.x, 286, "#f0d78c", 8);
       } else if (ev.type === "guardBreak") {
         floats.push({ text: "防御崩溃", x: ev.x, color: "#ef7b6a", life: 1 });
+        burst(ev.x, 280, "#d5dee6", 12);
+        for (let i = 0; i < 7; i += 1) {
+          shards.push({
+            x: ev.x,
+            y: 286,
+            vx: (Math.random() - 0.5) * 160,
+            vy: -40 - Math.random() * 80,
+            rot: Math.random() * 6,
+            life: 0.55,
+          });
+        }
+        shake = 8;
       }
     }
   }
@@ -174,10 +201,16 @@
     return NAMES[i] || `玩家${i + 1}`;
   }
 
-  function setBar(fill, text, value, max, suffix) {
+  function setBar(fill, text, value, max) {
     const pct = Math.max(0, Math.min(1, value / max));
     fill.style.transform = `scaleX(${pct})`;
-    if (text) text.textContent = `${Math.round(value)}/${max}${suffix || ""}`;
+    if (text) text.textContent = `${Math.round(value)}/${max}`;
+  }
+
+  function guardBarClass(f) {
+    if (f.guardBroken) return f.recovering ? "recovering" : "broken";
+    if (f.guard <= 34) return "low";
+    return "";
   }
 
   function updateHud(s) {
@@ -189,30 +222,21 @@
     document.getElementById("right-name").textContent = fighterName(1);
     document.getElementById("left-you").hidden = slot !== 0;
     document.getElementById("right-you").hidden = slot !== 1;
+    document.querySelector(".hud-side.left").classList.toggle("is-self", slot === 0);
+    document.querySelector(".hud-side.right").classList.toggle("is-self", slot === 1);
     setBar(document.getElementById("left-hp-fill"), document.getElementById("left-hp-text"), left.hp, maxHp);
     setBar(document.getElementById("right-hp-fill"), document.getElementById("right-hp-text"), right.hp, maxHp);
     setBar(document.getElementById("left-guard-fill"), document.getElementById("left-guard-text"), left.guard, maxGuard);
     setBar(document.getElementById("right-guard-fill"), document.getElementById("right-guard-text"), right.guard, maxGuard);
-    document.querySelector("#arena-screen .hud-side.left .bar.guard").classList.toggle("broken", left.guardBroken);
-    document.querySelector("#arena-screen .hud-side.right .bar.guard").classList.toggle("broken", right.guardBroken);
 
-    const me = s.fighters[slot] || left;
-    const shown = Math.round(me.guard);
-    els.ownGuardText.textContent = `耐久 ${shown}/${maxGuard}`;
-    els.ownGuardFill.style.transform = `scaleX(${Math.max(0, Math.min(1, me.guard / maxGuard))})`;
-    els.defendMini.textContent = String(shown);
-    document.getElementById("own-guard").querySelector(".bar.guard").classList.toggle("broken", me.guardBroken);
-    if (me.guardBroken) {
-      els.ownGuardHint.textContent = "防御已崩溃，耐久恢复到 34 后才能再次防御";
-    } else if (me.guarding) {
-      els.ownGuardHint.textContent = "正在防御：格挡成功不受伤害，但会消耗耐久";
-    } else if (me.recovering) {
-      els.ownGuardHint.textContent = "未防御，耐久正在恢复";
-    } else if (me.guard < maxGuard) {
-      els.ownGuardHint.textContent = "稍等片刻后，耐久会开始恢复";
-    } else {
-      els.ownGuardHint.textContent = "耐久已满。每次成功格挡消耗 34";
-    }
+    const leftBar = document.querySelector(".hud-side.left .bar.guard");
+    const rightBar = document.querySelector(".hud-side.right .bar.guard");
+    leftBar.classList.remove("low", "broken", "recovering");
+    rightBar.classList.remove("low", "broken", "recovering");
+    const lc = guardBarClass(left);
+    const rc = guardBarClass(right);
+    if (lc) leftBar.classList.add(lc);
+    if (rc) rightBar.classList.add(rc);
 
     if (s.phase === "countdown") {
       els.phase.textContent = "准备";
@@ -273,64 +297,6 @@
     return a + (b - a) * t;
   }
 
-  function drawFighter(f, palette, t, from) {
-    const x = from ? lerp(from.x, f.x, t) : f.x;
-    const ground = 360;
-    const facing = f.facing;
-    ctx.save();
-    ctx.translate(x, ground);
-    ctx.scale(facing, 1);
-
-    if (f.hitFlash) {
-      ctx.fillStyle = "rgba(255,255,255,0.18)";
-      ctx.beginPath();
-      ctx.ellipse(0, -58, 42, 70, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = palette.body;
-    roundRect(-18, -78, 36, 58, 12);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(0, -96, 16, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = palette.dark;
-    ctx.fillRect(-16, -22, 12, 22);
-    ctx.fillRect(4, -22, 12, 22);
-
-    ctx.strokeStyle = palette.blade;
-    ctx.lineWidth = 5;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    if (f.attackPhase === "active" || f.attackPhase === "startup") {
-      ctx.moveTo(10, -62);
-      ctx.lineTo(58, -70);
-    } else {
-      ctx.moveTo(12, -58);
-      ctx.lineTo(34, -40);
-    }
-    ctx.stroke();
-
-    if (f.guarding || f.blockFlash) {
-      ctx.fillStyle = f.blockFlash ? "rgba(240, 215, 140, 0.95)" : "rgba(215, 181, 109, 0.8)";
-      ctx.beginPath();
-      ctx.moveTo(20, -92);
-      ctx.lineTo(38, -78);
-      ctx.lineTo(38, -40);
-      ctx.lineTo(20, -28);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    if (f.stun > 0) {
-      ctx.fillStyle = "#f0d78c";
-      ctx.font = "16px sans-serif";
-      ctx.fillText("晕", -8, -118);
-    }
-    ctx.restore();
-  }
-
   function roundRect(x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
@@ -341,49 +307,291 @@
     ctx.closePath();
   }
 
-  function draw() {
-    const w = els.canvas.width;
-    const h = els.canvas.height;
-    ctx.clearRect(0, 0, w, h);
+  function shieldWear(f) {
+    if (f.guardBroken || f.guard <= 0) return 3;
+    if (f.guard <= 34) return 2;
+    if (f.guard <= 66) return 1;
+    return 0;
+  }
 
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, "#1b2836");
-    sky.addColorStop(1, "#10151c");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
+  function drawSword(phase, palette) {
+    let angle = -0.7;
+    if (phase === "startup") angle = -1.55;
+    else if (phase === "active") angle = 0.02;
+    else if (phase === "recover") angle = -0.28;
+    ctx.save();
+    ctx.translate(16, -60);
+    ctx.rotate(angle);
+    ctx.fillStyle = "#6b4a2a";
+    roundRect(-4, -5, 14, 10, 2);
+    ctx.fill();
+    ctx.fillStyle = palette.blade;
+    ctx.beginPath();
+    ctx.moveTo(9, -3.6);
+    ctx.lineTo(62, -1.6);
+    ctx.lineTo(70, 0);
+    ctx.lineTo(62, 1.6);
+    ctx.lineTo(9, 3.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(50, 0);
+    ctx.stroke();
+    ctx.restore();
 
-    ctx.fillStyle = "#243140";
-    ctx.fillRect(0, 360, w, 100);
-    ctx.fillStyle = "#d7b56d";
-    ctx.fillRect(40, 358, w - 80, 4);
+    if (phase === "active" || phase === "startup") {
+      ctx.strokeStyle = phase === "active" ? "rgba(255, 236, 190, 0.85)" : "rgba(255, 236, 190, 0.28)";
+      ctx.lineWidth = phase === "active" ? 4 : 2;
+      ctx.beginPath();
+      ctx.arc(18, -62, 58, -1.15, 0.45);
+      ctx.stroke();
+    }
+  }
 
-    ctx.fillStyle = "rgba(255,255,255,0.04)";
-    for (let i = 0; i < 8; i += 1) {
-      ctx.fillRect(70 + i * 120, 80, 18, 280);
+  function drawShield(f, palette) {
+    const raised = f.guarding || f.blockFlash;
+    const wear = shieldWear(f);
+    ctx.save();
+    if (raised) ctx.translate(30, -62);
+    else ctx.translate(-22, -50);
+    ctx.rotate(raised ? 0.02 : 0.55);
+    if (!raised) ctx.scale(0.82, 0.82);
+
+    ctx.fillStyle = f.blockFlash ? "#f6e2a8" : palette.shield;
+    ctx.beginPath();
+    ctx.moveTo(0, -22);
+    ctx.quadraticCurveTo(16, -18, 16, 0);
+    ctx.quadraticCurveTo(16, 18, 0, 24);
+    ctx.quadraticCurveTo(-16, 18, -16, 0);
+    ctx.quadraticCurveTo(-16, -18, 0, -22);
+    ctx.fill();
+    ctx.strokeStyle = palette.rim;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.boss;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(40, 28, 16, 0.85)";
+    ctx.lineWidth = 2;
+    if (wear >= 1) {
+      ctx.beginPath();
+      ctx.moveTo(-6, -10);
+      ctx.lineTo(2, -2);
+      ctx.lineTo(-2, 8);
+      ctx.stroke();
+    }
+    if (wear >= 2) {
+      ctx.beginPath();
+      ctx.moveTo(8, -8);
+      ctx.lineTo(3, 2);
+      ctx.lineTo(9, 12);
+      ctx.stroke();
+    }
+    if (wear >= 3) {
+      ctx.beginPath();
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(6, 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawFighter(f, palette, t, from) {
+    const x = from ? lerp(from.x, f.x, t) : f.x;
+    const ground = 360;
+    const moving = Math.abs(f.vx) > 12;
+    const walk = moving ? Math.sin(performance.now() / 90) : 0;
+    const bob = moving ? Math.abs(walk) * 2.2 : Math.sin(performance.now() / 420) * 0.8;
+    const hitNudge = f.hitFlash ? -6 : 0;
+
+    ctx.save();
+    ctx.translate(x + hitNudge * f.facing, ground - bob);
+    ctx.scale(f.facing, 1);
+
+    ctx.fillStyle = "rgba(0,0,0,0.28)";
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 26, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (f.hitFlash) {
+      ctx.fillStyle = "rgba(255,255,255,0.2)";
+      ctx.beginPath();
+      ctx.ellipse(0, -62, 40, 68, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
+    ctx.fillStyle = palette.dark;
+    roundRect(-16, -28 + walk * 2, 11, 28, 4);
+    ctx.fill();
+    roundRect(5, -28 - walk * 2, 11, 28, 4);
+    ctx.fill();
+
+    ctx.fillStyle = palette.body;
+    ctx.beginPath();
+    ctx.moveTo(-16, -78);
+    ctx.lineTo(16, -78);
+    ctx.lineTo(18, -30);
+    ctx.lineTo(-18, -30);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = palette.plate;
+    roundRect(-12, -72, 24, 22, 6);
+    ctx.fill();
+
+    ctx.fillStyle = palette.body;
+    ctx.beginPath();
+    ctx.arc(0, -96, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.dark;
+    ctx.beginPath();
+    ctx.arc(0, -102, 15, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = "#1a140e";
+    ctx.beginPath();
+    ctx.arc(5, -96, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!f.guarding) drawShield(f, palette);
+    drawSword(f.attackPhase, palette);
+    if (f.guarding || f.blockFlash) drawShield(f, palette);
+
+    if (f.stun > 0) {
+      ctx.fillStyle = "#f0d78c";
+      ctx.font = "15px sans-serif";
+      ctx.fillText("晕", -8, -122);
+    }
+    ctx.restore();
+  }
+
+  function drawArena(now) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 460);
+    sky.addColorStop(0, "#1a2838");
+    sky.addColorStop(0.55, "#15202c");
+    sky.addColorStop(1, "#0e151d");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 1000, 460);
+
+    ctx.fillStyle = "rgba(255, 214, 150, 0.08)";
+    ctx.beginPath();
+    ctx.arc(500, 78, 46, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#1c2a38";
+    ctx.beginPath();
+    ctx.moveTo(0, 250);
+    ctx.lineTo(140, 170);
+    ctx.lineTo(280, 230);
+    ctx.lineTo(430, 150);
+    ctx.lineTo(620, 220);
+    ctx.lineTo(790, 160);
+    ctx.lineTo(1000, 240);
+    ctx.lineTo(1000, 360);
+    ctx.lineTo(0, 360);
+    ctx.fill();
+
+    ctx.fillStyle = "#243444";
+    for (let i = 0; i < 7; i += 1) {
+      const x = 70 + i * 140;
+      ctx.fillRect(x, 118, 22, 242);
+      ctx.fillStyle = "rgba(224, 194, 122, 0.18)";
+      ctx.fillRect(x + 6, 132, 10, 16);
+      ctx.fillStyle = "#243444";
+    }
+
+    const floor = ctx.createLinearGradient(0, 340, 0, 460);
+    floor.addColorStop(0, "#2b3b4c");
+    floor.addColorStop(1, "#17202a");
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 348, 1000, 112);
+
+    ctx.strokeStyle = "rgba(224, 194, 122, 0.18)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 9; i += 1) {
+      const y = 360 + i * 10;
+      ctx.beginPath();
+      ctx.moveTo(40, y);
+      ctx.lineTo(960, y);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "#e0c27a";
+    ctx.fillRect(36, 356, 928, 4);
+
+    const mist = 0.04 + Math.sin(now / 1400) * 0.015;
+    ctx.fillStyle = `rgba(180, 200, 220, ${mist})`;
+    ctx.fillRect(0, 300, 1000, 60);
+  }
+
+  function draw() {
+    const now = performance.now();
+    ctx.save();
+    if (shake > 0) {
+      ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+      shake *= 0.86;
+      if (shake < 0.3) shake = 0;
+    }
+
+    drawArena(now);
+
     if (state) {
-      const t = Math.min(1, (performance.now() - lastStateAt) / 40);
+      const t = Math.min(1, (now - lastStateAt) / 40);
       const palettes = [
-        { body: "#3ec6c0", dark: "#1f6f6c", blade: "#d9fffb" },
-        { body: "#e36b5a", dark: "#8a332b", blade: "#ffd2cb" },
+        { body: "#3ec6c0", dark: "#1d6f6c", plate: "#7ee0db", blade: "#e7fffc", shield: "#d7b56d", rim: "#f3e2b0", boss: "#8a6a32" },
+        { body: "#e36b5a", dark: "#8a332b", plate: "#f0a095", blade: "#ffe4df", shield: "#d7b56d", rim: "#f3e2b0", boss: "#8a6a32" },
       ];
       drawFighter(state.fighters[0], palettes[0], t, prevState && prevState.fighters[0]);
       drawFighter(state.fighters[1], palettes[1], t, prevState && prevState.fighters[1]);
-
-      floats = floats.filter((f) => f.life > 0);
-      for (const f of floats) {
-        f.life -= 0.016;
-        ctx.globalAlpha = Math.max(0, f.life / 0.8);
-        ctx.fillStyle = f.color;
-        ctx.font = "bold 22px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(f.text, f.x, 210 - (0.8 - f.life) * 30);
-        ctx.globalAlpha = 1;
-        ctx.textAlign = "left";
-      }
     }
 
+    floats = floats.filter((f) => f.life > 0);
+    for (const f of floats) {
+      f.life -= 0.016;
+      ctx.globalAlpha = Math.max(0, f.life / 0.8);
+      ctx.fillStyle = f.color;
+      ctx.font = "bold 22px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(f.text, f.x, 210 - (0.8 - f.life) * 30);
+      ctx.globalAlpha = 1;
+      ctx.textAlign = "left";
+    }
+
+    sparks = sparks.filter((p) => p.life > 0);
+    for (const p of sparks) {
+      p.life -= 0.016;
+      p.x += p.vx * 0.016;
+      p.y += p.vy * 0.016;
+      p.vy += 180 * 0.016;
+      ctx.globalAlpha = Math.max(0, p.life / 0.3);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 3, 3);
+      ctx.globalAlpha = 1;
+    }
+
+    shards = shards.filter((p) => p.life > 0);
+    for (const p of shards) {
+      p.life -= 0.016;
+      p.x += p.vx * 0.016;
+      p.y += p.vy * 0.016;
+      p.vy += 220 * 0.016;
+      p.rot += 0.2;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.globalAlpha = Math.max(0, p.life / 0.55);
+      ctx.fillStyle = "#d7b56d";
+      ctx.fillRect(-5, -3, 10, 6);
+      ctx.restore();
+    }
+
+    ctx.restore();
     requestAnimationFrame(draw);
   }
 
@@ -395,7 +603,6 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     els.canvas.width = Math.round(cssW * dpr);
     els.canvas.height = Math.round(cssH * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const scale = Math.min(cssW / 1000, cssH / 460);
     const ox = (cssW - 1000 * scale) / 2;
     const oy = (cssH - 460 * scale) / 2;
